@@ -4,9 +4,11 @@
 #include "ble_keyboard.h"
 #include "wifi_sync.h"
 #include "dead_keys.h"
+#include "screen_editor.h"
 
 #include <Arduino.h>
 #include <SDCardManager.h>
+#include <Utf8.h>
 
 // External variables
 extern bool autoReconnectEnabled;
@@ -45,6 +47,11 @@ static void openTitleEdit(const char* currentTitle, UIState returnTo);
 extern OtaAppEntry otaApps[];
 extern int otaAppCount;
 void switchToOtaApp(int index);
+
+// Orientation helper (defined in main.cpp) — see its own comment for why
+// SCREEN_EDITOR uses this directly instead of going through
+// currentOrientation.
+void applyOrientationToRenderer(Orientation o);
 
 // --- Shared UI state (defined in main.cpp) ---
 extern UIState currentState;
@@ -296,6 +303,47 @@ static void handleEditorKey(uint8_t keyCode, uint8_t modifiers) {
   }
 }
 
+// Handle MicroBASIC SCREEN 1 grid editor input — first test pass, no
+// interpreter, no selection/clipboard, just cursor movement and typing
+// straight into the fixed 48x15 grid.
+static void handleScreenEditorKey(uint8_t keyCode, uint8_t modifiers) {
+  if (keyCode == HID_KEY_ESCAPE) {
+    deadKeyReset();  // discard any pending dead key
+    applyOrientationToRenderer(currentOrientation);  // restore the real setting
+    currentState = UIState::MAIN_MENU;
+    screenDirty = true;
+    return;
+  }
+
+  switch (keyCode) {
+    case HID_KEY_LEFT:      screenEditorMoveCursor(0, -1); screenDirty = true; return;
+    case HID_KEY_RIGHT:     screenEditorMoveCursor(0, 1);  screenDirty = true; return;
+    case HID_KEY_UP:        screenEditorMoveCursor(-1, 0); screenDirty = true; return;
+    case HID_KEY_DOWN:      screenEditorMoveCursor(1, 0);  screenDirty = true; return;
+    case HID_KEY_BACKSPACE: screenEditorBackspace();       screenDirty = true; return;
+    case HID_KEY_ENTER:     screenEditorNewline();         screenDirty = true; return;
+  }
+
+  // Printable character — same US-International dead key engine as the
+  // prose editor, so accented input works here too.
+  char c = hidToAscii(keyCode, modifiers);
+  if (c != 0) {
+    const char* composed = deadKeyProcess(c);
+    if (composed == nullptr) {
+      screenEditorInsertCodepoint((uint32_t)(unsigned char)c);
+      screenDirty = true;
+    } else if (composed[0] != '\0') {
+      const unsigned char* p = (const unsigned char*)composed;
+      uint32_t cp = utf8NextCodepoint(&p);
+      if (cp != 0) screenEditorInsertCodepoint(cp);
+      screenDirty = true;
+      char req = deadKeyTakeRequeue();
+      if (req != 0) screenEditorInsertCodepoint((uint32_t)(unsigned char)req);
+    }
+    // else: composed[0] == '\0' -> dead key stored, nothing to insert yet
+  }
+}
+
 // Open the title edit screen, returning to `returnTo` on confirm/cancel
 static void openTitleEdit(const char* currentTitle, UIState returnTo) {
   strncpy(renameBuffer, currentTitle, MAX_TITLE_LEN - 1);
@@ -399,8 +447,13 @@ static void dispatchEvent(const KeyEvent& event) {
           currentState = UIState::FILE_BROWSER;
           screenDirty = true;
         } else if (mainMenuSelection == 1) {
-          createNewFile();
-          openTitleEdit("Untitled", UIState::TEXT_EDITOR);
+          // MicroBASIC test pass: this used to be "New Note" -> createNewFile()
+          // + title prompt. Replaced with entering the SCREEN 1 grid editor —
+          // see MicroBASIC repo's docs/DEVELOPMENT_LOG.md.
+          screenEditorReset();
+          applyOrientationToRenderer(Orientation::LANDSCAPE_CCW);
+          currentState = UIState::SCREEN_EDITOR;
+          screenDirty = true;
         } else if (mainMenuSelection == 2) {
           currentState = UIState::SETTINGS;
           screenDirty = true;
@@ -461,6 +514,10 @@ static void dispatchEvent(const KeyEvent& event) {
 
     case UIState::TEXT_EDITOR:
       handleEditorKey(event.keyCode, event.modifiers);
+      break;
+
+    case UIState::SCREEN_EDITOR:
+      handleScreenEditorKey(event.keyCode, event.modifiers);
       break;
 
     case UIState::RENAME_FILE:

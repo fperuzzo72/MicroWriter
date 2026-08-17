@@ -5,6 +5,8 @@
 #include "file_manager.h"
 #include "ble_keyboard.h"
 #include "wifi_sync.h"
+#include "screen_editor.h"
+#include <Utf8.h>
 
 #include <GfxRenderer.h>
 #include <HalGPIO.h>
@@ -35,6 +37,7 @@ uint32_t getScanAgeMs();
 #include <builtinFonts/notosans_12_bold.h>
 #include <builtinFonts/ubuntu_10_regular.h>
 #include <builtinFonts/ubuntu_10_bold.h>
+#include <builtinFonts/unscii_16x32.h>
 
 // Font objects (file-scoped)
 static EpdFont ns16Regular(&notosans_16_regular);
@@ -52,6 +55,12 @@ static EpdFontFamily ns12Family(&ns12Regular, &ns12Bold);
 static EpdFont u10Regular(&ubuntu_10_regular);
 static EpdFont u10Bold(&ubuntu_10_bold);
 static EpdFontFamily u10Family(&u10Regular, &u10Bold);
+
+// MicroBASIC SCREEN 1 default -- monospace, no bold variant (see
+// research/fonts/tools/emit_epdfont_header.py in the MicroBASIC repo for
+// how this header was generated from Unscii).
+static EpdFont unsciiMonoRegular(&unscii_16x32);
+static EpdFontFamily unsciiMonoFamily(&unsciiMonoRegular);
 
 // OTA app detection (defined in main.cpp)
 extern OtaAppEntry otaApps[];
@@ -91,6 +100,7 @@ void rendererSetup(GfxRenderer& renderer) {
   renderer.insertFont(FONT_BODY, ns14Family);
   renderer.insertFont(FONT_UI, ns12Family);
   renderer.insertFont(FONT_SMALL, u10Family);
+  renderer.insertFont(FONT_SCREEN_MONO, unsciiMonoFamily);
   editorSetGlyphWidthFn(&editorGlyphWidthPx);
 }
 
@@ -199,7 +209,9 @@ void drawMainMenu(GfxRenderer& renderer, HalGPIO& gpio) {
   renderer.drawCenteredText(FONT_BODY, 30, "MicroSlate", tc, EpdFontFamily::BOLD);
 
   // Menu items (base + dynamically detected OTA apps)
-  static const char* baseMenuItems[] = {"Browse Files", "New Note", "Settings", "Sync"};
+  // "Screen Editor" replaces "New Note" here for this MicroBASIC test pass
+  // -- see MicroBASIC repo's docs/DEVELOPMENT_LOG.md.
+  static const char* baseMenuItems[] = {"Browse Files", "Screen Editor", "Settings", "Sync"};
   int menuCount = 4 + otaAppCount;
 
   // lineH covers FONT_UI's full glyph extent (ascender+descender, ~35px)
@@ -1099,6 +1111,58 @@ void drawSyncScreen(GfxRenderer& renderer, HalGPIO& gpio) {
       drawClippedText(renderer, FONT_SMALL, 20, 120, "Forget saved password?", 0, tc, EpdFontFamily::BOLD);
       drawClippedText(renderer, FONT_SMALL, 20, 145, "Enter/Up: Yes   Down/Esc: No", 0, tc);
       break;
+    }
+  }
+
+  renderer.beginRefresh(HalDisplay::FAST_REFRESH);
+}
+
+// ---------------------------------------------------------------------------
+// MicroBASIC SCREEN 1 — 48x15 monospace grid, no interpreter yet, just the
+// character surface. Forces landscape-CCW (native panel orientation, no
+// rotation transform) regardless of the user's own orientation setting —
+// main.cpp saves/restores that around entry/exit. See MicroBASIC repo's
+// docs/DEVELOPMENT_LOG.md for the full SCREEN mode spec this implements.
+// ---------------------------------------------------------------------------
+static void utf8Encode(uint32_t cp, char out[5]) {
+  if (cp < 0x80) {
+    out[0] = (char)cp;
+    out[1] = '\0';
+  } else if (cp < 0x800) {
+    out[0] = (char)(0xC0 | (cp >> 6));
+    out[1] = (char)(0x80 | (cp & 0x3F));
+    out[2] = '\0';
+  } else if (cp < 0x10000) {
+    out[0] = (char)(0xE0 | (cp >> 12));
+    out[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
+    out[2] = (char)(0x80 | (cp & 0x3F));
+    out[3] = '\0';
+  } else {
+    out[0] = (char)(0xF0 | (cp >> 18));
+    out[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
+    out[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
+    out[3] = (char)(0x80 | (cp & 0x3F));
+    out[4] = '\0';
+  }
+}
+
+void drawScreenEditor(GfxRenderer& renderer, HalGPIO& gpio) {
+  renderer.clearScreen();
+
+  const int cursorRow = screenEditorGetCursorRow();
+  const int cursorCol = screenEditorGetCursorCol();
+
+  for (int row = 0; row < SCREEN_EDITOR_ROWS; row++) {
+    const int y = row * SCREEN_EDITOR_CELL_H;
+    for (int col = 0; col < SCREEN_EDITOR_COLS; col++) {
+      const int x = SCREEN_EDITOR_MARGIN_X + col * SCREEN_EDITOR_CELL_W;
+      const bool isCursor = (row == cursorRow && col == cursorCol);
+      if (isCursor) {
+        renderer.fillRect(x, y, SCREEN_EDITOR_CELL_W, SCREEN_EDITOR_CELL_H, true);
+      }
+      char utf8[5];
+      utf8Encode(screenEditorGetCell(row, col), utf8);
+      renderer.drawText(FONT_SCREEN_MONO, x, y, utf8, !isCursor);
     }
   }
 

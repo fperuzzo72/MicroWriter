@@ -18,6 +18,7 @@
 #include "file_manager.h"
 #include "ui_renderer.h"
 #include "wifi_sync.h"
+#include "screen_editor.h"
 
 // Enum for sleep reasons
 enum class SleepReason {
@@ -37,6 +38,23 @@ extern bool autoReconnectEnabled;
 HalDisplay display;
 GfxRenderer renderer(display);
 HalGPIO gpio;
+
+// Applies a config::Orientation to the renderer's GfxRenderer::Orientation.
+// Used both for the persisted app-wide setting (currentOrientation, see
+// below) and for SCREEN_EDITOR's own orientation override, which must NOT
+// touch currentOrientation — it's a temporary force while that mode is
+// active, restored on exit, and must never get persisted to NVS/SD as if
+// the user had changed their real setting.
+void applyOrientationToRenderer(Orientation o) {
+  GfxRenderer::Orientation gfxOrient = GfxRenderer::Portrait;
+  switch (o) {
+    case Orientation::PORTRAIT:      gfxOrient = GfxRenderer::Portrait; break;
+    case Orientation::LANDSCAPE_CW:  gfxOrient = GfxRenderer::LandscapeClockwise; break;
+    case Orientation::PORTRAIT_INV:  gfxOrient = GfxRenderer::PortraitInverted; break;
+    case Orientation::LANDSCAPE_CCW: gfxOrient = GfxRenderer::LandscapeCounterClockwise; break;
+  }
+  renderer.setOrientation(gfxOrient);
+}
 
 
 // --- Persistent settings (NVS) ---
@@ -150,17 +168,12 @@ static void updateScreen() {
   if (!screenDirty) return;
   screenDirty = false;
 
-  // Apply orientation
+  // Apply orientation. SCREEN_EDITOR forces/restores its own orientation
+  // override directly (see input_handler.cpp) without touching
+  // currentOrientation, so this never fires while that mode is active.
   static Orientation lastOrientation = Orientation::PORTRAIT;
   if (currentOrientation != lastOrientation) {
-    GfxRenderer::Orientation gfxOrient = GfxRenderer::Portrait;
-    switch (currentOrientation) {
-      case Orientation::PORTRAIT:      gfxOrient = GfxRenderer::Portrait; break;
-      case Orientation::LANDSCAPE_CW:  gfxOrient = GfxRenderer::LandscapeClockwise; break;
-      case Orientation::PORTRAIT_INV:  gfxOrient = GfxRenderer::PortraitInverted; break;
-      case Orientation::LANDSCAPE_CCW: gfxOrient = GfxRenderer::LandscapeCounterClockwise; break;
-    }
-    renderer.setOrientation(gfxOrient);
+    applyOrientationToRenderer(currentOrientation);
     lastOrientation = currentOrientation;
   }
 
@@ -181,6 +194,7 @@ static void updateScreen() {
     case UIState::BLUETOOTH_SETTINGS: drawBluetoothSettings(renderer, gpio); break;
     case UIState::PAIRED_KEYBOARDS:   drawPairedKeyboardsMenu(renderer, gpio); break;
     case UIState::WIFI_SYNC:          drawSyncScreen(renderer, gpio); break;
+    case UIState::SCREEN_EDITOR:      drawScreenEditor(renderer, gpio); break;
     default: break;
   }
 }
@@ -206,16 +220,7 @@ void setup() {
   showWordCount = uiPrefs.getBool("showWC", true);
 
   // Apply saved orientation
-  {
-    GfxRenderer::Orientation gfxOrient = GfxRenderer::Portrait;
-    switch (currentOrientation) {
-      case Orientation::PORTRAIT:      gfxOrient = GfxRenderer::Portrait; break;
-      case Orientation::LANDSCAPE_CW:  gfxOrient = GfxRenderer::LandscapeClockwise; break;
-      case Orientation::PORTRAIT_INV:  gfxOrient = GfxRenderer::PortraitInverted; break;
-      case Orientation::LANDSCAPE_CCW: gfxOrient = GfxRenderer::LandscapeCounterClockwise; break;
-    }
-    renderer.setOrientation(gfxOrient);
-  }
+  applyOrientationToRenderer(currentOrientation);
 
   editorInit();
   inputSetup();
@@ -236,14 +241,7 @@ void setup() {
       if (fs >= 0) { uiPrefs.putUChar("fontSize",  (uint8_t)fs); fontSize           = static_cast<FontSize>(fs); }
       if (wc >= 0) { uiPrefs.putBool("showWC",     wc != 0);     showWordCount      = (wc != 0); }
       // Re-apply orientation in case it changed
-      GfxRenderer::Orientation gfxOrient = GfxRenderer::Portrait;
-      switch (currentOrientation) {
-        case Orientation::PORTRAIT:      gfxOrient = GfxRenderer::Portrait; break;
-        case Orientation::LANDSCAPE_CW:  gfxOrient = GfxRenderer::LandscapeClockwise; break;
-        case Orientation::PORTRAIT_INV:  gfxOrient = GfxRenderer::PortraitInverted; break;
-        case Orientation::LANDSCAPE_CCW: gfxOrient = GfxRenderer::LandscapeCounterClockwise; break;
-      }
-      renderer.setOrientation(gfxOrient);
+      applyOrientationToRenderer(currentOrientation);
       DBG_PRINTLN("UI prefs restored from SD backup");
     }
   }
@@ -465,6 +463,49 @@ static void processPhysicalButtons() {
         if (editorHasUnsavedChanges()) saveCurrentFile();
         currentState = UIState::FILE_BROWSER;
         screenDirty = true;
+      }
+      break;
+    }
+
+    case UIState::SCREEN_EDITOR: {
+      // Cursor repeat, same feel as TEXT_EDITOR's held-navigation handling.
+      static uint8_t repeatKey = 0;
+      static unsigned long repeatStart = 0;
+      static unsigned long lastRepeat = 0;
+      const unsigned long REPEAT_DELAY = 400;
+      const unsigned long REPEAT_RATE = 80;
+
+      auto fireKey = [](uint8_t k) {
+        enqueueKeyEvent(k, 0, true);
+        enqueueKeyEvent(k, 0, false);
+      };
+
+      uint8_t heldKey = 0;
+      if      (btnUp)    heldKey = HID_KEY_UP;
+      else if (btnDown)  heldKey = HID_KEY_DOWN;
+      else if (btnLeft)  heldKey = HID_KEY_LEFT;
+      else if (btnRight) heldKey = HID_KEY_RIGHT;
+
+      if (heldKey != repeatKey) {
+        if (heldKey != 0) fireKey(heldKey);
+        repeatKey = heldKey;
+        repeatStart = millis();
+        lastRepeat = millis();
+      } else if (heldKey != 0) {
+        unsigned long now = millis();
+        if (now - repeatStart > REPEAT_DELAY && now - lastRepeat > REPEAT_RATE) {
+          fireKey(heldKey);
+          lastRepeat = now;
+        }
+      }
+
+      if (btnConfirm && !btnConfirmLast) {
+        enqueueKeyEvent(HID_KEY_ENTER, 0, true);
+        enqueueKeyEvent(HID_KEY_ENTER, 0, false);
+      }
+      if (btnBack && !btnBackLast) {
+        enqueueKeyEvent(HID_KEY_ESCAPE, 0, true);
+        enqueueKeyEvent(HID_KEY_ESCAPE, 0, false);
       }
       break;
     }

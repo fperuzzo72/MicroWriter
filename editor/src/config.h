@@ -13,7 +13,8 @@ enum class UIState {
   SETTINGS,
   BLUETOOTH_SETTINGS,
   PAIRED_KEYBOARDS,
-  WIFI_SYNC
+  WIFI_SYNC,
+  SCREEN_EDITOR
 };
 
 // --- Display Orientation ---
@@ -99,6 +100,21 @@ static constexpr int MAX_LINES = 1024;
 #define FONT_UI      (-1559651934)   // NOTOSANS_12_FONT_ID
 #define FONT_SMALL   (-1246724383)   // UI_10_FONT_ID (ubuntu 10)
 #define FONT_LARGE   (-1422711852)   // NOTOSANS_16_FONT_ID
+
+// Screen Editor's monospace font -- MicroBASIC's decided SCREEN 1 default
+// (see MicroBASIC repo's docs/DEVELOPMENT_LOG.md). Arbitrary ID, just needs
+// to not collide with the four above.
+#define FONT_SCREEN_MONO (-2000000001)
+
+// --- Screen Editor grid (SCREEN 1: 48x15 monospace, Unscii 16x32px cells) ---
+// Content is exactly 48*16=768px wide, centered in the 800px landscape
+// panel width (16px margin each side) and exactly 15*32=480px tall (the
+// full panel height, no vertical margin -- see MicroBASIC's SCREEN table).
+static constexpr int SCREEN_EDITOR_COLS = 48;
+static constexpr int SCREEN_EDITOR_ROWS = 15;
+static constexpr int SCREEN_EDITOR_CELL_W = 16;
+static constexpr int SCREEN_EDITOR_CELL_H = 32;
+static constexpr int SCREEN_EDITOR_MARGIN_X = 16;
 
 // --- Font Size ---
 enum class FontSize : uint8_t { SMALL = 0, MEDIUM = 1, LARGE = 2 };
