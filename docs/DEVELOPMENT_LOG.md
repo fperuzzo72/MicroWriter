@@ -947,3 +947,87 @@ Os `.bak` que ja existiam foram apagados a mao no PC. Uma varredura no
 arranque chegou a ser considerada e foi descartada: apagar arquivos do usuario
 em massa, automaticamente, no boot, e um poder que este firmware nao precisa
 ter -- ainda mais tendo o proprio leitor como navegador de arquivos.
+
+## A camada AltGr: escrita, verificada, e deliberadamente nao ligada
+
+Existe um `altgr_keys.h` neste projeto, ao lado do `dead_keys.h`. **Nada o
+chama.** Nenhum `#include`, nenhuma chamada, nenhuma linha de codigo mudada
+para ele. Ele esta ali disponivel e nao usado, de proposito, e este e o
+registro do porque.
+
+### O que ele e
+
+A outra metade do layout US-International. As dead keys que este projeto ja
+tinha cobrem os acentos; a camada AltGr cobre 37 teclas que nunca existiram
+aqui: letras pre-compostas que dispensam dead key (AltGr+E da e-agudo direto,
+AltGr+N da n-til, AltGr+virgula da c-cedilha), letras sem nenhum caminho por
+dead key (eszett, a-anel, ae, o-cortado, eth, thorn), moeda, pontuacao
+invertida, matematica, e os acentos espacadores no apostrofo.
+
+O `MOD_ALT_RIGHT` ja estava definido no `config.h` desde sempre. So nunca foi
+lido.
+
+### Por que nao esta ligado
+
+Na pratica nao ha teclado AltGr em uso com este firmware, e o teclado virtual
+tambem nao tem a tecla. Ligar a camada significaria mudar codigo em cada sitio
+que chama `deadKeyProcess()`, sem nenhum uso do outro lado. O header fica, o
+custo de mante-lo e zero, e a fiacao se faz no dia em que houver motivo.
+
+### O caminho para ligar, se um dia for o caso
+
+O passo a passo completo, com o bloco de codigo de cada sitio, esta em
+`US-International-IME-Android/docs/DEADKEY_TABLE_UPDATE.md`. Em resumo:
+
+1. `#include "altgr_keys.h"` ao lado do `#include "dead_keys.h"`.
+2. Em cada sitio que chama `deadKeyProcess()`, um desvio **antes** do
+   `hidToAscii()`. Ele tem que vir antes porque caracteres AltGr sao UTF-8
+   multi-byte e nao cabem no `char` que o `hidToAscii()` devolve. Esses sitios
+   ja sabem inserir string UTF-8, porque o motor de dead key ja lhes entrega
+   uma.
+3. Um caractere AltGr e um literal, entao resolve um acento pendente na frente
+   dele. Uma posicao vazia (AltGr+F) nao digita nada, como no Windows.
+
+Ja foi feito uma vez, inteiro, e revertido: dois sitios, ambos no
+`editor/src/input_handler.cpp`, o editor de prosa (`handleEditorKey`) e a
+edicao de titulo (`handleRenameKey`).
+
+### Duas coisas que ficaram de fora junto
+
+**Tres composicoes de dead key que faltam.** O Windows define 56; este projeto
+tem 53. Faltam `'y` -> y-agudo, `'Y` -> Y-agudo e `"y` -> y-trema. Note a
+assimetria da ultima: o layout do Windows tem o minusculo e nao tem o
+maiusculo, entao `"` seguido de `Y` da `"Y`, dois caracteres. Isso e o layout,
+nao um esquecimento. O patch de duas linhas esta em
+`US-International-IME-Android/docs/microslate-patch/dead_keys.patch`.
+
+Vale dizer o resto do resultado dessa auditoria: **das 53 composicoes que a
+tabela tem, as 53 estao corretas.** Nenhum erro.
+
+**Duas dead keys seguidas.** O `deadKeyProcess()` resolve isso pelo requeue,
+entao `'` `'` `a` produz `'a-agudo`. Medido no Windows: da `''a`. As duas
+dead keys saem como literais e o estado e limpo. Medido no macOS: da
+`'a-agudo`, igual a este codigo. Os dois sistemas divergem de verdade aqui,
+porque o `KBDUSX.DLL` nao guarda entradas dead+dead e o caso cai no driver de
+teclado, nao no layout.
+
+Se o alvo for fidelidade ao Windows, este e um comportamento a mudar, e o
+codigo esta no documento acima. Ficou de fora pela mesma razao que o resto:
+nao ha motivo de uso agora.
+
+### De onde veio a especificacao
+
+Nada disto foi transcrito de memoria. O `KBDUSX.DLL`, a DLL que o proprio
+Windows carrega para "United States-International", esta desmontado em
+`US-International-IME-Android/tools/kbdusx.xml` (de kbdlayout.info), e o
+`altgr_keys.h` e **gerado** a partir dele por
+`US-International-IME-Android/tools/gen_microslate_patch.py`.
+
+O header foi compilado sob `-Wall -Wextra -Werror` e passa em 15 asercoes de
+lookup. E os 60 caracteres da camada AltGr tem glifo no `EpdFont`: conferido
+contra os intervalos do `scripts/fontconvert.py`, onde Latin-1 Supplement,
+General Punctuation e Currency Symbols ja estao todos ativos. Nao ha nada a
+esperar da fonte no dia em que isto for ligado.
+
+O que nunca aconteceu: nada disto foi compilado como firmware nem testado no
+aparelho.
