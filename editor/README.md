@@ -15,7 +15,7 @@ Also fixed two bugs found while using this daily — documented here in case the
 
 As I made this modification after Crosspoint 1.4.0 has been released, also modified to include that upgrade on dual boot. That pairing has since moved to a dedicated, actively maintained integration — **[MicroWriter X4](https://github.com/fperuzzo72/MicroWriter)** (paired with CPR-vCodex, not the older CrossPoint 1.4.0) — where this repo is used as the editor half; see that repo's `NOTICE.md` for the current dual-boot credit and mechanism.
 
-**Stable release: MicroWriter 0.2.** This is the editor half of the MicroWriter X4 (MicroSlate) / CPR-vCodex pairing, confirmed working together on physical Xteink X4 hardware. New in 0.2: PgUp/PgDn (and Shift+PgUp/PgDn to select), mode-aware — a real screen-sized jump even in Typewriter mode, where only one line is ever drawn. Everything from 0.1 (browser file manager at `/`, mDNS/OTA rename to "MicroWriter") carries forward unchanged.
+**Stable release: MicroWriter 0.2.** This is the editor half of the MicroWriter X4 (MicroSlate) / CPR-vCodex pairing, confirmed working together on physical Xteink X4 hardware. New in 0.2: PgUp/PgDn (and Shift+PgUp/PgDn to select), mode-aware — a real screen-sized jump even in Typewriter mode, where only one line is ever drawn. Everything from 0.1 (browser file manager at `/`, mDNS/OTA rename to "MicroWriter", Shift-to-select + a single-slot Ctrl+C/X/V clipboard that survives switching notes) carries forward unchanged.
 
 Everything else is exactly as it were on MicroSlate 2.0.3 described below. 
 
