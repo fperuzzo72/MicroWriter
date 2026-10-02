@@ -18,7 +18,8 @@ MicroWriter is a BLE-keyboard writing firmware for e-paper devices
 (`editor/`, built on MicroSlate), paired at build time — via patch
 scripts, not a copied/forked source tree — with a reader of the user's
 choice (`patches/crosspoint/` for CrossPoint `1.4.1`,
-`patches/crosspoint-1.5.0/` for CrossPoint `v1.5.0`, `patches/crossink/`,
+`patches/crosspoint-1.5.0/` for CrossPoint `v1.5.0`,
+`patches/crosspoint-1.6.5/` for CrossPoint `1.6.5`, `patches/crossink/`,
 `patches/cpr-vcodex/`). There is no reader source checked into this repo.
 The two firmwares are built independently and merged at the binary level
 into one flashable dual-boot image (reader at OTA slot `app0`/`0x10000`,
@@ -345,6 +346,34 @@ considering this closed. If you're reading this later: check whether that
 test happened and passed before assuming this fix works in practice, not
 just in the otadata bookkeeping.
 
+### 8. CrossPoint 1.6.5 patch set (2026-10-02)
+
+CrossPoint's stable moved to `1.6.5` (via `1.6.0`). Run against it, patches
+1, 2, 4 and 5 of the `1.5.0` set still apply; patch 3 does not, so
+`patches/crosspoint-1.6.5/` is a new set (the other three untouched). Two
+things changed in `HomeActivity.cpp`: the base-count comment says "Library"
+instead of "Recents" (anchor 3a is that literal text), and there is a new
+**Cover Grid** theme (`UI_THEME::COVER_GRID`), a second home layout with its
+own navigation/render path that builds its own items. The MicroWriter entry
+does not exist there, so 3b only calls `detectOtaApps()` when that theme is
+not active (otherwise the selection index could walk to an item the grid
+never draws). Lyra (the default) and the other list themes show the entry.
+
+Build gotcha: `1.6.5` needs the **pioarduino fork** of PlatformIO Core 6.1.19
+and the `pio pkg install` + `pioarduino==6.1.19`-in-penv steps from
+CrossPoint's own `release.yml`; stock Core 6.2.0 dies with
+`No module named 'SCons.Tool.FortranCommon'`. Two `pio` builds at once also
+break each other (shared `~/.platformio`, "Missing framework directory").
+`build-crosspoint-1.6.5.yml` mirrors those steps.
+
+Checked first whether the sibling repos already had this: MicroBASIC and
+MicroWriter-BASIC-PaperS3 only carry a copy of the CPR-vCodex set, and the
+M5PaperS3 CrossPoint fork is based on `1.5.0`, so none did.
+
+Verified on hardware (X4 with CrossPoint `1.6.5` in app0 + MicroWriter in
+app1, slot-only flash, bootloader and otadata byte-identical before/after):
+the menu entry, the switch both ways and sleep/wake all work.
+
 ## What's verified for the 0.3 patch system
 
 **Fully verified now, including a real `pio run` compile of all three
@@ -523,15 +552,16 @@ Not run yet.
 ## Where things live
 
 - `editor/` — the writer firmware. Independent PlatformIO project.
-- `patches/<crosspoint|crosspoint-1.5.0|crossink|cpr-vcodex>/` — patch
-  scripts + a `README.md` per target documenting the verified-against tag
-  and usage. CrossPoint has two patch sets (`1.4.1` and `v1.5.0`) because
-  their `HomeActivity.cpp` menu code diverged enough to need different
-  patch-3 anchors — see section 6 above.
+- `patches/<crosspoint|crosspoint-1.5.0|crosspoint-1.6.5|crossink|cpr-vcodex>/`
+  — patch scripts + a `README.md` per target documenting the verified-against
+  tag and usage. CrossPoint has three patch sets (`1.4.1`, `v1.5.0`, `1.6.5`)
+  because their `HomeActivity.cpp` menu code diverged enough to need
+  different patch-3 anchors — see sections 6 and 8.
 - `.github/workflows/build-<target>.yml` — CI: clone reader at a chosen
   tag, apply patches, build both firmwares, merge, publish a release.
   `build-crosspoint.yml` targets `1.4.1`-family tags,
-  `build-crosspoint-1.5.0.yml` targets `v1.5.0`-family tags.
+  `build-crosspoint-1.5.0.yml` targets `v1.5.0`-family tags,
+  `build-crosspoint-1.6.5.yml` targets `1.6.5`-family tags.
 - `.github/workflows/build.yml` — "Build MicroWriter Standalone",
   `workflow_dispatch` only, builds *just* `editor/` (no reader, no
   dual-boot) for anyone who wants the writer on its own device. Renamed
