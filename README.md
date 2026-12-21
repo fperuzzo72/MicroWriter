@@ -112,7 +112,9 @@ pio run -e xteink_x4 -t upload
 
 For a reader, pick one of `patches/crosspoint/` (CrossPoint `1.4.1`),
 `patches/crosspoint-1.5.0/` (CrossPoint `v1.5.0`),
-`patches/crosspoint-1.6.5/` (CrossPoint `1.6.5`, current stable),
+`patches/crosspoint-1.6.5/` (CrossPoint `1.6.5`),
+`patches/crosspoint-2.1.0/` (CrossPoint `2.1.0`, current stable; local
+build only, no Actions workflow yet),
 `patches/crossink/`, or `patches/cpr-vcodex/` and follow that directory's
 own `README.md` — it clones the upstream reader at a known-good tag,
 applies the patch scripts, and builds it.
